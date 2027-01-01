@@ -1,9 +1,12 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Share2, Trash2, Upload, UserPlus } from 'lucide-react';
+import { Download, Plus, Share2, Trash2, Upload, UserPlus } from 'lucide-react';
 import { useLeadsPage, useLeadsTotalCount } from '@/hooks/useLeads';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useTags } from '@/hooks/useTags';
+import { useAuth } from '@/contexts/AuthContext';
+import { useSmsNumberLabels } from '@/hooks/useSmsNumberLabels';
+import { exportLeads } from '@/lib/exportLeads';
 import { useReceivedLeadShares, useTransferLeadToAdmin } from '@/hooks/useLeadShares';
 import { StageBadge } from '@/components/ui/StageBadge';
 import { TagPill } from '@/components/ui/TagPill';
@@ -51,6 +54,10 @@ export function LeadsView({ targetUserId, viewOnly = false }: { targetUserId?: s
   const { data: tags = [] } = useTags(targetUserId);
   const { data: receivedShares = {} } = useReceivedLeadShares();
   const transferLead = useTransferLeadToAdmin();
+  const { session } = useAuth();
+  const { data: smsLabels } = useSmsNumberLabels();
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
+  const [exportMsg, setExportMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -78,6 +85,34 @@ export function LeadsView({ targetUserId, viewOnly = false }: { targetUserId?: s
   useEffect(() => { setPage(1); }, [debouncedSearch, stageFilter, tagFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
+
+  // Exports the checked leads if any are checked, otherwise every lead matching
+  // the current search/stage/tag filters (the whole account when none are set) —
+  // not just the 200 on screen.
+  async function handleExport(format: 'csv' | 'xlsx') {
+    const userId = targetUserId ?? session?.user.id;
+    if (!userId) return;
+    setExporting(format);
+    setExportMsg(null);
+    try {
+      const count = await exportLeads(
+        {
+          userId,
+          ids: selected.size > 0 ? [...selected] : undefined,
+          search: debouncedSearch,
+          stage: stageFilter,
+          tagId: tagFilter || undefined,
+        },
+        { tags, smsLabels },
+        format,
+      );
+      setExportMsg({ ok: true, text: `Exported ${count.toLocaleString()} lead${count === 1 ? '' : 's'}.` });
+    } catch (e) {
+      setExportMsg({ ok: false, text: `Export failed: ${getErrorMessage(e, 'unknown error')}` });
+    } finally {
+      setExporting(null);
+    }
+  }
 
   function toggleSelected(id: string) {
     setSelected((prev) => {
@@ -117,11 +152,25 @@ export function LeadsView({ targetUserId, viewOnly = false }: { targetUserId?: s
           <button className="btn" onClick={() => setShowImport(true)}>
             <Upload size={14} /> Import Leads
           </button>
+          <button className="btn" onClick={() => handleExport('csv')} disabled={exporting !== null || totalCount === 0}
+            title={selected.size > 0 ? 'Export the checked leads' : 'Export every lead matching the current filters'}>
+            <Download size={14} /> {exporting === 'csv' ? 'Exporting…' : `Export CSV${selected.size > 0 ? ` (${selected.size})` : ''}`}
+          </button>
+          <button className="btn" onClick={() => handleExport('xlsx')} disabled={exporting !== null || totalCount === 0}
+            title="Same data as an Excel workbook">
+            {exporting === 'xlsx' ? 'Exporting…' : 'Excel'}
+          </button>
           <button className="btn btn-primary" onClick={() => setShowAdd(true)}>
             <Plus size={14} /> Add Lead
           </button>
         </div>
       </div>
+
+      {exportMsg && (
+        <div className={cn('mb-4 rounded-md border px-3 py-2 text-[13px]', exportMsg.ok ? 'border-success/40 text-success' : 'border-danger/40 bg-danger-dim text-danger')}>
+          {exportMsg.text}
+        </div>
+      )}
 
       {isError && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-danger/40 bg-danger-dim px-3 py-2.5 text-[13px] text-danger">

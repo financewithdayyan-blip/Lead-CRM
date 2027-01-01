@@ -74,7 +74,7 @@ export const CSV_FIELD_GUESSES: Array<{ key: string; label: string; patterns: Re
   { key: 'name', label: 'First Name', patterns: [/^first.?name|fname|^first$/i, /name|owner|contact|seller/i], optional: false },
   { key: 'lastname', label: 'Last Name', patterns: [/^last.?name|lname|^last$|surname/i], optional: true },
   { key: 'phone', label: 'Phone', patterns: [/phone|cell|mobile|number|tel/i], optional: false },
-  { key: 'phone2', label: 'Phone 2', patterns: [/phone.?2|cell.?2|landline|home.?phone|alt.?phone|second.?phone/i], optional: true },
+  { key: 'phone2', label: 'Phone 2', patterns: [/phone.?(number)?.?2|cell.?2|landline|home.?phone|alt.?phone|second.?phone/i], optional: true },
   { key: 'email', label: 'Email', patterns: [/email|e-mail|mail/i], optional: true },
   { key: 'address', label: 'Address', patterns: [/address|addr|\bstreet\b/i], optional: false },
   { key: 'city', label: 'City', patterns: [/\bcity\b|\btown\b/i], optional: true },
