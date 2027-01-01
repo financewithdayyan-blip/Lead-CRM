@@ -14,6 +14,8 @@ import {
 import { Phone, Eye, Share2, Trash2, Copy, Check, Download, Users, CalendarClock, MessageSquare, BellRing, Loader2, MapPin, Sparkles, X as XIcon, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useLeads, useDeleteLeads, useUpdateLead } from '@/hooks/useLeads';
 import { useTags } from '@/hooks/useTags';
+import { useSmsNumberLabels } from '@/hooks/useSmsNumberLabels';
+import { exportLeads } from '@/lib/exportLeads';
 import { useReceivedLeadShares, useAdminShareLeadToCaller, useTransferLeadToAdmin } from '@/hooks/useLeadShares';
 import { useSendReminders } from '@/hooks/useSms';
 import { useAddActivity } from '@/hooks/useActivities';
@@ -205,40 +207,6 @@ function leadMatchesSearch(lead: Lead, tokens: string[], queryDigits: string) {
   );
 
   return tokens.every((token) => haystack.includes(token));
-}
-
-function exportCsv(selectedLeads: Lead[], tags: Tag[]) {
-  const tagMap = Object.fromEntries(tags.map((t) => [t.id, t.name]));
-  const header = ['Lead#', 'First Name', 'Last Name', 'Phone', 'Phone 2', 'Email', 'Address', 'City', 'State', 'Zip', 'Stage', 'Tags', 'Notes', 'Source', 'Created'];
-  const rows = selectedLeads.map((l) => [
-    l.leadNum ?? '',
-    l.firstName,
-    l.lastName,
-    l.phone,
-    l.phone2 ?? '',
-    l.email ?? '',
-    l.address ?? '',
-    l.city ?? '',
-    l.state ?? '',
-    l.zip ?? '',
-    STAGE_CONFIG[l.stage].label,
-    l.tagIds.map((id) => tagMap[id] ?? '').filter(Boolean).join('; '),
-    l.notes ?? '',
-    l.source ?? '',
-    l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '',
-  ]);
-  const csv = [header, ...rows]
-    .map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
-    .join('\n');
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 // ─── Shared card visual ──────────────────────────────────────────────────────
@@ -706,6 +674,7 @@ export function KanbanView({ targetUserId, viewOnly = false }: { targetUserId?: 
   const isAdmin = profile?.role === 'admin';
   const { data: leads = [], isLoading: leadsLoading, isFetching: leadsFetching, isError: leadsErrored, error: leadsError, refetch: refetchLeads } = useLeads(targetUserId);
   const { data: tags = [] } = useTags(targetUserId);
+  const { data: smsLabels } = useSmsNumberLabels();
   const { data: receivedShares = {} } = useReceivedLeadShares();
   // SMS is an admin-only feature — no message-count query at all for callers.
   const { data: messageCounts = {} } = useThreadMessageCounts(isAdmin);
@@ -865,25 +834,19 @@ export function KanbanView({ targetUserId, viewOnly = false }: { targetUserId?: 
     }
   }
 
-  // Notes isn't part of the main Kanban select (trimmed to keep the whole-
-  // account fetch small — see LEAD_LIST_SELECT in useLeads.ts), so it's
-  // fetched here on demand, scoped to just the leads actually being
-  // exported, rather than carried on every lead for a feature almost never
-  // used.
+  // The board's cards only carry LEAD_LIST_SELECT's trimmed columns, so the
+  // shared exporter re-fetches the full rows for just the selected leads (notes,
+  // beds/baths, prices, SMS slot, ...) and writes the same layout as the Leads
+  // page export.
   async function handleExportCsv() {
     const selectedLeads = filtered.filter((l) => selectedIds.has(l.id));
     if (selectedLeads.length === 0) return;
     setExportingCsv(true);
     try {
-      const { data, error } = await supabase
-        .from('leads')
-        .select('id, notes')
-        .in('id', selectedLeads.map((l) => l.id));
-      if (error) throw error;
-      const notesById = new Map((data ?? []).map((r) => [r.id as string, r.notes as string | null]));
-      exportCsv(
-        selectedLeads.map((l) => ({ ...l, notes: notesById.get(l.id) ?? null })),
-        tags,
+      await exportLeads(
+        { userId: boardOwnerId ?? '', ids: selectedLeads.map((l) => l.id) },
+        { tags, smsLabels },
+        'csv',
       );
     } catch (e) {
       setBulkError(e instanceof Error ? `${e.message} — export failed.` : 'Export failed.');

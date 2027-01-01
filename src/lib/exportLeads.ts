@@ -51,8 +51,8 @@ export const EXPORT_COLUMNS: Col[] = [
   // ── same fields/labels/order as the importer ────────────────────────────
   { header: 'First Name', value: (l) => l.firstName },
   { header: 'Last Name', value: (l) => l.lastName },
-  { header: 'Phone Number 1', value: (l) => l.phone },
-  { header: 'Phone Number 2', value: (l) => l.phone2 },
+  { header: 'Phone Number 1', value: (l) => prettyPhone(l.phone) },
+  { header: 'Phone Number 2', value: (l) => prettyPhone(l.phone2) },
   { header: 'Email', value: (l) => l.email },
   { header: 'Address', value: (l) => l.address },
   { header: 'City', value: (l) => l.city },
@@ -116,12 +116,14 @@ export const EXPORT_COLUMNS: Col[] = [
 ];
 
 /** Stops a text cell from being run as a formula when the file is opened in
- *  Excel/Sheets. Phone-like values (which legitimately start with + or -)
- *  are left alone. */
+ *  Excel/Sheets. Any leading = + - @ is neutralised — including phone-like
+ *  values: a stored "+1904-555-1850" would otherwise be evaluated by Excel as
+ *  arithmetic and show up as a negative number. Phones are written as
+ *  "(904) 555-1850" by prettyPhone, which never starts with those characters. */
 function safeCell(v: string | number | null | undefined): string | number {
   if (v === null || v === undefined) return '';
   if (typeof v === 'number') return v;
-  if (/^[=@\t\r]/.test(v) || (/^[+-]/.test(v) && !/^[+-]?[\d\s().-]+$/.test(v))) return `'${v}`;
+  if (/^[=@+\-\t\r]/.test(v)) return `'${v}`;
   return v;
 }
 
